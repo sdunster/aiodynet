@@ -8,6 +8,7 @@ from aiodynet import (
     Dynet2RequestSerialNumber,
     Dynet2SerialNumberReply,
     Dynet2SignonReply,
+    Dynet2StatusReply,
     Dynet2StatusRequest,
     InvalidPacketError,
     Packet,
@@ -152,12 +153,19 @@ def test_greeting_is_who_are_you() -> None:
     assert message.to_frame() == frame
 
 
-def test_gateway_who_are_you_reply_is_unknown() -> None:
+def test_gateway_who_are_you_reply_is_a_status_reply() -> None:
     frame = Dynet2Frame.from_hex(
         "ac 04 83 dc 00 5a dc 00 5a 00 00 0d 00 00 00 00 00 00 31 ac"
     )
     message = decode(frame)
-    assert message == UnknownDynet2Message(frame=frame)
+    assert message == Dynet2StatusReply(
+        device_code=0xDC,
+        box=0x5A,
+        target_device_code=0xDC,
+        target_box=0x5A,
+        query=0x000D,
+        data_raw=b"\x00\x00",
+    )
     assert message.to_frame() == frame
 
 
@@ -356,6 +364,7 @@ def test_serial_number_request_validation(
 def test_near_misses_decode_as_unknown(text: str) -> None:
     frame = Dynet2Frame.from_hex(text)
     assert decode(frame) == UnknownDynet2Message(frame=frame)
+    assert decode(frame).to_frame() == frame
 
 
 # The 44-byte sign-on, as one DALI controller (also an Ethernet bridge) sent

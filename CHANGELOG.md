@@ -6,6 +6,12 @@
   device's measured DyNet bus voltage, in 0.1 V. Panels and relay
   controllers at one site answered with 13.9-14.3 V. Other status types
   decode as before.
+- `Dynet2StatusReply`: DyNet 2 type 0x83, a device's answer to a status
+  request (query, range and raw data). `StatusQuery.BUS_VOLTAGE` (0x0014)
+  and `volts`: D5Sens answer the bus voltage poll this way. A gateway's
+  answer to "Who are you", which used to come back as
+  `UnknownDynet2Message`, now decodes as a `Dynet2StatusReply` (query
+  0x000d, meaning unknown).
 
 ## 0.6.1 (2026-11-28)
 

@@ -78,6 +78,7 @@ __all__ = [
     "Dynet2ReadMemory",
     "Dynet2RequestChannelLevel",
     "Dynet2SignonReply",
+    "Dynet2StatusReply",
     "Dynet2StatusRequest",
     "Dynet2TunnelData",
     "Dynet2WriteMemory",
@@ -2233,6 +2234,8 @@ _MEMORY_ERROR_LENGTH = 16
 """Body length of a memory error reply: the header, the code and padding."""
 _STATUS_REQUEST = 0x82
 _STATUS_REQUEST_LENGTH = 20
+_STATUS_REPLY = 0x83
+_STATUS_REPLY_HEADER_LENGTH = 14
 _TUNNEL_DATA = 0xA3
 _CHANNEL_LEVEL_REQUEST = 0x22
 _CHANNEL_LEVEL_REPORT = 0x23
@@ -2322,12 +2325,17 @@ class Dynet2Message(ABC):
         """Encode the message as a frame."""
 
 
-def _check_raw(name: str, value: object, length: int) -> None:
+def _check_bytes(name: str, value: object) -> None:
     if not isinstance(value, bytes):
         msg = f"{name} must be bytes, not {type(value).__name__}"
         raise TypeError(msg)
-    if len(value) != length:
-        msg = f"{name} must be {length} bytes, got {len(value)}"
+
+
+def _check_raw(name: str, value: object, length: int) -> None:
+    _check_bytes(name, value)
+    size = len(cast("bytes", value))
+    if size != length:
+        msg = f"{name} must be {length} bytes, got {size}"
         raise ValueError(msg)
 
 
@@ -3175,7 +3183,11 @@ class StatusQuery(IntEnum):
     WHO_ARE_YOU = 0x000C
     """"Request Who are you". Gateways send it to all devices a few times
     after each new connection, and answer it themselves when a client sends
-    it, with a 0x83 frame to that client only (not typed)."""
+    it, with a 0x83 frame (``00 00 0d``) to that client only."""
+    BUS_VOLTAGE = 0x0014
+    """The DyNet bus voltage the device measures. Sent with `first` and
+    `last` 0. D5Sens answered with a `Dynet2StatusReply` whose `volts` was
+    13.7-14.3 V. The same reading as DyNet 1 `DeviceStatusType.BUS_VOLTAGE`."""
     PE_CELL_RAW_LIGHT_LEVEL = 0x0401
     """"PE Cell status - Filtered Raw LL". A D5Sen answers with a
     `RawLightLevelReport`."""
@@ -3254,6 +3266,101 @@ class Dynet2StatusRequest(Dynet2Message):
                 + self.first.to_bytes(2)
                 + self.last.to_bytes(2)
             )
+        )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Dynet2StatusReply(Dynet2Message):
+    """A device answering a status request (DyNet 2 type 0x83).
+
+    Layout::
+
+        ac LL | 83 | source: dev box box | target: dev box box | 00
+              | query (2) | first (2) | last (2) | data ... | C2 C1
+
+    The request's fields move one byte right after a leading 00. Only the
+    bus voltage reply has been seen from a device: a D5Sen answered
+    `StatusQuery.BUS_VOLTAGE` with ``... 00 00 14 00 00 00 00 | 00 00 8c 00
+    00 00``, where the data is a port byte (always 0) and the voltage in
+    0.1 V (`volts`). What the data holds for other queries is unknown, so it
+    is kept raw. A gateway answers `StatusQuery.WHO_ARE_YOU` with query
+    0x000d to the asking client only; its meaning is unknown.
+
+    Not every status request is answered this way: a D5Sen answers the PE
+    cell polls with DyNet 1 packets, and never answered the motion poll.
+    """
+
+    device_code: int
+    """The device answering."""
+    box: int
+    target_device_code: int
+    """Who the reply is addressed to: the device that asked."""
+    target_box: int
+    query: int
+    """What is reported, 0-65535 (`StatusQuery`)."""
+    first: int = 0
+    """Bytes 12-13, 0-65535: the first sensor reported on, if the reply
+    follows the request's layout. 0 in the bus voltage reply."""
+    last: int = 0
+    """Bytes 14-15, 0-65535. 0 in the bus voltage reply."""
+    data_raw: bytes
+    """Everything from byte 16 to the checksum. Its length must keep the
+    frame a multiple of four bytes (2, 6, 10, ... bytes)."""
+
+    def __post_init__(self) -> None:
+        """Check every field fits its byte(s)."""
+        _check_addresses(self, "", "target_")
+        for name in ("query", "first", "last"):
+            _check_int(name, getattr(self, name), 0, 0xFFFF)
+        _check_bytes("data_raw", self.data_raw)
+        total = _STATUS_REPLY_HEADER_LENGTH + len(self.data_raw) + 4
+        if total % 4 or total > DYNET2_MAX_LENGTH:
+            msg = (
+                f"data_raw must be 2, 6, 10, ... bytes and fit a frame, "
+                f"got {len(self.data_raw)}"
+            )
+            raise ValueError(msg)
+
+    @property
+    def volts(self) -> float | None:
+        """The bus voltage, for a `StatusQuery.BUS_VOLTAGE` reply; else `None`."""
+        if self.query != StatusQuery.BUS_VOLTAGE or len(self.data_raw) < 3:
+            return None
+        return int.from_bytes(self.data_raw[1:3]) / 10
+
+    @classmethod
+    def from_frame(cls, frame: Dynet2Frame) -> Self:
+        """Read a status reply. Raises `ValueError` if the frame isn't one."""
+        body = frame.body
+        if not (
+            len(body) > _STATUS_REPLY_HEADER_LENGTH
+            and body[0] == _STATUS_REPLY
+            and body[7] == 0
+        ):
+            msg = f"Not a DyNet 2 status reply: {frame.hex()}"
+            raise ValueError(msg)
+        return cls(
+            device_code=body[1],
+            box=int.from_bytes(body[2:4]),
+            target_device_code=body[4],
+            target_box=int.from_bytes(body[5:7]),
+            query=int.from_bytes(body[8:10]),
+            first=int.from_bytes(body[10:12]),
+            last=int.from_bytes(body[12:14]),
+            data_raw=body[_STATUS_REPLY_HEADER_LENGTH:],
+        )
+
+    @override
+    def to_frame(self) -> Dynet2Frame:
+        return Dynet2Frame.build(
+            bytes((_STATUS_REPLY,))
+            + _address(self.device_code, self.box)
+            + _address(self.target_device_code, self.target_box)
+            + b"\x00"
+            + self.query.to_bytes(2)
+            + self.first.to_bytes(2)
+            + self.last.to_bytes(2)
+            + self.data_raw
         )
 
 
@@ -3709,10 +3816,7 @@ class Dynet2FadeLevelTemperature(Dynet2Message):
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class UnknownDynet2Message(Dynet2Message):
-    """A DyNet 2 frame aiodynet has no typed message for, passed on unchanged.
-
-    A gateway's 0x83 answer to "Who are you" is one.
-    """
+    """A DyNet 2 frame aiodynet has no typed message for, passed on unchanged."""
 
     frame: Dynet2Frame = field()
 
@@ -3789,6 +3893,7 @@ type AnyDynet2Message = (
     | Dynet2WriteMemory
     | Dynet2WriteMemoryAck
     | Dynet2StatusRequest
+    | Dynet2StatusReply
     | Dynet2TunnelData
     | Dynet2RequestChannelLevel
     | Dynet2ChannelLevelReport
@@ -3873,6 +3978,7 @@ _DYNET2_TYPES: tuple[_Dynet2Decoder, ...] = (
     Dynet2WriteMemory.from_frame,
     Dynet2WriteMemoryAck.from_frame,
     Dynet2StatusRequest.from_frame,
+    Dynet2StatusReply.from_frame,
     Dynet2TunnelData.from_frame,
     Dynet2RequestChannelLevel.from_frame,
     Dynet2ChannelLevelReport.from_frame,

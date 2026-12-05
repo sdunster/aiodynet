@@ -56,6 +56,8 @@ ac 02 80 da 00 01 b3 00 0b 0a b1 d1  Dynet2RequestSerialNumber
 ac 04 81 b3 00 1d aa 55 55 01 00 00 02 11 1f 1f 00 00 96 a7  Dynet2SignonReply
 ac 04 81 b3 00 1d aa 55 55 02 00 00 75 05 1f 1f 00 00 15 0f  Dynet2SignonReply
 ac 04 81 fd 00 03 aa 55 55 01 00 00 03 23 1f 1f 00 00 fa ea  Dynet2SignonReply
+ac 04 81 fd 00 17 aa 55 55 00 00 00 03 23 1f 1f 00 00 f5 fd  Dynet2SignonReply
+ac 04 81 4c 00 02 aa 55 55 00 00 00 02 08 1f 1f 00 00 f8 1b  Dynet2SignonReply
 ac 04 82 dc 00 5a aa 55 55 00 0c 00 00 00 00 00 00 00 43 c8  Dynet2StatusRequest
 ac 04 82 da 00 01 b3 00 2a 04 03 00 01 00 01 00 00 00 9d f3  Dynet2StatusRequest
 ac 04 82 da 00 01 b3 00 2a 05 01 00 01 00 01 00 00 00 96 f2  Dynet2StatusRequest

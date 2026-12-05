@@ -701,7 +701,9 @@ def _answers_request(request: Query, message: AnyMessage) -> bool:  # noqa: PLR0
         case RequestChannelLevel(), ChannelLevelReport():
             return (message.area, message.channel) == (request.area, request.channel)
         case RequestSignon(), Dynet2SignonReply():
-            return _same_device(request, message) and not message.bootloader
+            return _same_device(request, message) and not (
+                message.bootloader or message.after_reset
+            )
         case RequestDeviceStatus(), DeviceStatusReport():
             return (
                 _same_device(request, message)
@@ -737,6 +739,8 @@ def _answers_command(
     if isinstance(message, Dynet2PcbVersionReply):
         return command == Dynet2Command.PCB_VERSION
     if isinstance(message, Dynet2SignonReply):
+        if message.after_reset:
+            return False
         bootloader, application = Dynet2Command.BOOTLOADER_SIGNON, Dynet2Command.SIGNON
     else:
         bootloader = Dynet2Command.BOOTLOADER_BUILD

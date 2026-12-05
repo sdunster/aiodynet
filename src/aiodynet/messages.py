@@ -2385,6 +2385,7 @@ class UnknownMessage(Message):
 
 _REQUEST_CLASS = 0x80
 _REPLY_CLASS = 0x81
+_RESET_REPLY_TYPE = 0x00
 _SIGNON_TYPE = 0x01
 _BOOTLOADER_SIGNON_TYPE = 0x02
 _DEVICE_REQUEST_LENGTH = 12
@@ -2457,7 +2458,8 @@ class Dynet2Command(IntEnum):
 
     RESET = 0x00
     """"Reset the device". It restarts and sends a `DeviceIdentify` with
-    `after_reset` set. No other reply."""
+    `after_reset` set. Some devices also broadcast a `Dynet2SignonReply`
+    with `after_reset` set; `query` doesn't wait for either."""
     SIGNON = 0x01
     """"Request the device sign on". Answered by a `Dynet2SignonReply`."""
     BOOTLOADER_SIGNON = 0x02
@@ -2527,6 +2529,11 @@ class Dynet2SignonReply(Dynet2Message):
     version (`bootloader`). Bytes 10-11 (``rr``) are unknown and are kept
     raw.
 
+    Byte 9 = 0x00 (`after_reset`) is the same reply sent after a
+    `Dynet2Command.RESET`: a panel and a relay controller each broadcast one
+    to all devices about 1.6 s after being reset, with their application's
+    firmware version. Not every device sends it.
+
     A 44-byte form adds 24 bytes before the checksum (`extension_raw`). One
     device sent it, a DALI controller that is also an Ethernet bridge::
 
@@ -2563,9 +2570,14 @@ class Dynet2SignonReply(Dynet2Message):
     """Bytes 18-41 of the 44-byte form, or empty for the 20-byte form."""
     bootloader: bool = False
     """Whether this is the bootloader's sign-on (byte 9 = 0x02)."""
+    after_reset: bool = False
+    """Whether the device sent this after a reset (byte 9 = 0x00)."""
 
     def __post_init__(self) -> None:
         """Check every field fits its byte(s)."""
+        if self.bootloader and self.after_reset:
+            msg = "A sign-on reply can't be both bootloader and after_reset"
+            raise ValueError(msg)
         for name in (
             "device_code",
             "target_device_code",
@@ -2600,6 +2612,12 @@ class Dynet2SignonReply(Dynet2Message):
         """Whether the reply is addressed to every device."""
         return (self.target_device_code, self.target_box) == DYNET2_ALL_DEVICES
 
+    @property
+    def _reply_type(self) -> int:
+        if self.bootloader:
+            return _BOOTLOADER_SIGNON_TYPE
+        return _RESET_REPLY_TYPE if self.after_reset else _SIGNON_TYPE
+
     @classmethod
     def from_frame(cls, frame: Dynet2Frame) -> Self:
         """Read a sign-on reply. Raises `ValueError` if the frame isn't one."""
@@ -2608,7 +2626,7 @@ class Dynet2SignonReply(Dynet2Message):
             len(frame)
             in (_SIGNON_REPLY_LENGTH, _SIGNON_REPLY_LENGTH + _SIGNON_EXTENSION_LENGTH)
             and body[0] == _REPLY_CLASS
-            and body[7] in (_SIGNON_TYPE, _BOOTLOADER_SIGNON_TYPE)
+            and body[7] in (_RESET_REPLY_TYPE, _SIGNON_TYPE, _BOOTLOADER_SIGNON_TYPE)
         ):
             msg = f"Not a DyNet 2 sign-on reply: {frame.hex()}"
             raise ValueError(msg)
@@ -2626,6 +2644,7 @@ class Dynet2SignonReply(Dynet2Message):
             slave=body[15],
             extension_raw=body[16:],
             bootloader=body[7] == _BOOTLOADER_SIGNON_TYPE,
+            after_reset=body[7] == _RESET_REPLY_TYPE,
         )
 
     @override
@@ -2635,7 +2654,7 @@ class Dynet2SignonReply(Dynet2Message):
             + self.box.to_bytes(2)
             + bytes((self.target_device_code,))
             + self.target_box.to_bytes(2)
-            + bytes((_BOOTLOADER_SIGNON_TYPE if self.bootloader else _SIGNON_TYPE,))
+            + bytes((self._reply_type,))
             + self.reserved_raw
             + bytes(
                 (

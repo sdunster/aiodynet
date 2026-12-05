@@ -421,3 +421,49 @@ def test_other_signon_lengths_decode_as_unknown() -> None:
         "ac 06 81 b3 00 2a aa 55 55 01 00 00 02 11 1f 1f 00 00 00 00 00 00 00 00 00 00"
     )
     assert decode(frame) == UnknownDynet2Message(frame=frame)
+
+
+@pytest.mark.parametrize(
+    ("text", "device_code", "box", "firmware"),
+    [
+        # Pantry panel fd:23, about 1.6 s after a reset, 2026-12-01.
+        (
+            "ac 04 81 fd 00 17 aa 55 55 00 00 00 03 23 1f 1f 00 00 f5 fd",
+            0xFD,
+            23,
+            "03.23",
+        ),
+        # Relays 2 (4c:2), after a reset, 2026-12-01.
+        (
+            "ac 04 81 4c 00 02 aa 55 55 00 00 00 02 08 1f 1f 00 00 f8 1b",
+            0x4C,
+            2,
+            "02.08",
+        ),
+    ],
+)
+def test_reset_reply(text: str, device_code: int, box: int, firmware: str) -> None:
+    frame = Dynet2Frame.from_hex(text)
+    reply = decode(frame)
+    assert isinstance(reply, Dynet2SignonReply)
+    assert (reply.device_code, reply.box) == (device_code, box)
+    assert reply.after_reset
+    assert not reply.bootloader
+    assert reply.to_all_devices
+    assert reply.firmware_version == firmware
+    assert (reply.max_rx_size, reply.max_tx_size) == (128, 128)
+    assert reply.to_frame() == frame
+
+
+def test_reset_reply_cannot_be_bootloader() -> None:
+    with pytest.raises(ValueError, match="both bootloader and after_reset"):
+        Dynet2SignonReply(
+            device_code=0xFD,
+            box=23,
+            firmware_major=3,
+            firmware_minor=0x23,
+            max_rx_size=128,
+            max_tx_size=128,
+            bootloader=True,
+            after_reset=True,
+        )

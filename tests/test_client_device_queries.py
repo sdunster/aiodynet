@@ -56,7 +56,9 @@ KITCHEN: Device = {"device_code": 0xB3, "box": 29}
 SB: Source = {"source_device_code": 0xDA, "source_box": 1}
 
 
-def signon(*, box: int = 29, bootloader: bool = False) -> Dynet2SignonReply:
+def signon(
+    *, box: int = 29, bootloader: bool = False, after_reset: bool = False
+) -> Dynet2SignonReply:
     return Dynet2SignonReply(
         device_code=0xB3,
         box=box,
@@ -65,6 +67,7 @@ def signon(*, box: int = 29, bootloader: bool = False) -> Dynet2SignonReply:
         max_rx_size=128,
         max_tx_size=128,
         bootloader=bootloader,
+        after_reset=after_reset,
     )
 
 
@@ -127,8 +130,17 @@ def lux(box: int, value: int) -> PhysicalStateReport:
 
 # Each command's decoys, then its answer.
 COMMAND_REPLIES: dict[int, list[Dynet2Message]] = {
-    Dynet2Command.SIGNON: [signon(bootloader=True), signon(box=42), signon()],
-    Dynet2Command.BOOTLOADER_SIGNON: [signon(), signon(bootloader=True)],
+    Dynet2Command.SIGNON: [
+        signon(bootloader=True),
+        signon(after_reset=True),
+        signon(box=42),
+        signon(),
+    ],
+    Dynet2Command.BOOTLOADER_SIGNON: [
+        signon(after_reset=True),
+        signon(),
+        signon(bootloader=True),
+    ],
     Dynet2Command.FIRMWARE_BUILD: [build(bootloader=True), build(bootloader=False)],
     Dynet2Command.BOOTLOADER_BUILD: [PCB, build(bootloader=True)],
     Dynet2Command.PCB_VERSION: [build(bootloader=False), PCB],
@@ -171,7 +183,7 @@ def frame_replies(frame: Dynet2Frame) -> Iterable[Message | Dynet2Message]:
 
 def replies(packet: Packet) -> Iterable[Message | Dynet2Message]:
     if packet == RequestSignon(device_code=0xB3, box=29).to_packet():
-        return [signon(bootloader=True), signon()]
+        return [signon(bootloader=True), signon(after_reset=True), signon()]
     if (
         packet
         == RequestDeviceStatus(

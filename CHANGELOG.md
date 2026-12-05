@@ -17,6 +17,10 @@
   device at the address answers with a random cookie, which the tool
   acknowledges. `PresenceMode` names the two rounds seen. Decoded from
   captures; aiodynet has no helper to run a check.
+- `Dynet2SignonReply.after_reset`: some devices broadcast a sign-on reply
+  with byte 9 = 0x00 after a `Dynet2Command.RESET`. Such frames used to
+  decode as `UnknownDynet2Message`. `query` never returns one for a
+  sign-on request.
 
 ## 0.6.1 (2026-11-28)
 

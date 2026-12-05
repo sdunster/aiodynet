@@ -570,6 +570,9 @@ async def test_keeps_retrying_with_backoff(caplog: pytest.LogCaptureFixture) -> 
             connect_timeout=1,
         )
         await client.connect()
+        # Stopping the gateway before it has taken the connection can leave
+        # the connection open, and the client would never reconnect.
+        await gateway.wait_for_client()
         states: list[bool] = []
         client.subscribe_connection(states.append)
     # The gateway is gone. Let a few attempts fail.

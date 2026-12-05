@@ -2471,10 +2471,12 @@ class PresenceAcknowledge(PhysicalMessage):
 
     ``5c dev box ea cookie b5 flag``: the cookie is the one from the answer,
     and the flag was `PRESENCE_ACKNOWLEDGE_COOKIE` in every capture. Byte 5
-    was 0 when panels were checked, but equal to the box when sensors were,
-    so it is kept raw: those packets may have been the sensors' own echo
-    rather than the tool's message, as the capture doesn't show who sent
-    them.
+    was 0 when System Builder checked panels and equal to the box when it
+    checked sensors. Sent from our own connection with byte 5 = 0, a
+    DUS360CR sent nothing back and stopped answering later rounds, while
+    one never acknowledged kept answering with the same cookie. So the
+    sensor accepts 0, and the box-valued packets were the tool's; byte 5's
+    meaning is still unknown, so it stays raw.
     """
 
     opcodes: ClassVar[tuple[int, ...]] = (PhysicalOpcode.PRESENCE_ACKNOWLEDGE,)

@@ -32,9 +32,12 @@ from aiodynet import (
     MemoryErrorCode,
     MemoryReadError,
     Message,
+    MotionLevelReport,
     Packet,
     PhysicalStateReport,
     RequestDeviceStatus,
+    RequestMotionLevel,
+    RequestPhysicalState,
     RequestSignon,
     StatusQuery,
     decode,
@@ -194,6 +197,18 @@ def replies(packet: Packet) -> Iterable[Message | Dynet2Message]:
             DeviceStatusReport(**KITCHEN, sub_opcode=0x0A),
             DeviceStatusReport(**KITCHEN, sub_opcode=0x16, data1_raw=0x55),
         ]
+    if packet == RequestPhysicalState(**KITCHEN, state_type=2).to_packet():
+        return [
+            PhysicalStateReport(device_code=0xB3, box=42, state_type=2, value=9),
+            PhysicalStateReport(**KITCHEN, state_type=1, value=15),
+            PhysicalStateReport(**KITCHEN, state_type=2, value=104),
+        ]
+    if packet == RequestMotionLevel(**KITCHEN, detector=0).to_packet():
+        return [
+            MotionLevelReport(device_code=0xB3, box=42, detector=0, level_raw=9),
+            MotionLevelReport(**KITCHEN, detector=1, level_raw=9),
+            MotionLevelReport(**KITCHEN, detector=0, level_raw=0),
+        ]
     return []
 
 
@@ -217,6 +232,30 @@ async def test_device_status(client: DynetClient) -> None:
         )
     )
     assert report.application_running is True
+
+
+async def test_physical_state(client: DynetClient) -> None:
+    report = await client.query(RequestPhysicalState(**KITCHEN, state_type=2))
+    assert report.motion_timer_s == 104
+
+
+async def test_motion_level(client: DynetClient) -> None:
+    report = await client.query(RequestMotionLevel(**KITCHEN))
+    assert report == MotionLevelReport(**KITCHEN, detector=0, level_raw=0)
+
+
+@pytest.mark.parametrize(
+    "request_",
+    [
+        RequestPhysicalState(device_code=0xAA, box=0x55, state_type=2),
+        RequestMotionLevel(device_code=0xAA, box=0x55),
+    ],
+)
+async def test_motion_queries_need_one_device(
+    client: DynetClient, request_: RequestPhysicalState | RequestMotionLevel
+) -> None:
+    with pytest.raises(ValueError, match="needs one device"):
+        await client.query(request_)
 
 
 async def test_signon_skips_the_bootloader_signon(client: DynetClient) -> None:

@@ -21,6 +21,13 @@
   with byte 9 = 0x00 after a `Dynet2Command.RESET`. Such frames used to
   decode as `UnknownDynet2Message`. `query` never returns one for a
   sign-on request.
+- Motion sensor queries: `RequestPhysicalState` (physical 0xB7), answered
+  by a `PhysicalStateReport`, and `RequestMotionLevel` /
+  `MotionLevelReport` (0xC6 / 0xC7). `PhysicalStateType.MOTION_TIMER` and
+  `PhysicalStateReport.motion_timer_s` give the seconds left before a
+  sensor's no-motion timeout (`MOTION_TIMER_IDLE` when none is running).
+  `query` waits for the matching report from the same device. Polling
+  adds bus traffic, so do it sparingly.
 
 ## 0.6.1 (2026-11-28)
 

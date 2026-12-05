@@ -45,6 +45,7 @@ __all__ = [
     "DYNET2_ALL_DEVICES",
     "MAIN_EEPROM",
     "MAX_MEMORY_CHUNK",
+    "MOTION_TIMER_IDLE",
     "PHYSICAL_LEVEL_FULL",
     "PRESENCE_ACKNOWLEDGE_COOKIE",
     "AnyDynet1Message",
@@ -95,6 +96,7 @@ __all__ = [
     "Message",
     "MotionActivitySync",
     "MotionEventCounts",
+    "MotionLevelReport",
     "OccupancyDetectionAllPresets",
     "Opcode",
     "Panic",
@@ -117,6 +119,8 @@ __all__ = [
     "RequestChannelLevel",
     "RequestDeviceStatus",
     "RequestFirmwareVersion",
+    "RequestMotionLevel",
+    "RequestPhysicalState",
     "RequestPreset",
     "RequestPresetLevel",
     "RequestSignon",
@@ -214,7 +218,10 @@ class PhysicalOpcode(IntEnum):
     WRITE_DATE = 0x53
     REQUEST_FIRMWARE_VERSION = 0x80
     SET_PHYSICAL_CHANNEL_LEVEL = 0x92
+    REQUEST_PHYSICAL_STATE = 0xB7
     REPLY_PHYSICAL_STATE = 0xB8
+    REQUEST_MOTION_LEVEL = 0xC6
+    REPORT_MOTION_LEVEL = 0xC7
     PRESENCE_QUERY = 0xE8
     PRESENCE_ANSWER = 0xE9
     PRESENCE_ACKNOWLEDGE = 0xEA
@@ -253,10 +260,22 @@ PHYSICAL_LEVEL_FULL: Final = 0xFE
 
 
 class PhysicalStateType(IntEnum):
-    """What a `PhysicalStateReport` reports (byte 4)."""
+    """What a `PhysicalStateReport` reports (byte 4).
+
+    A D5Sen also answered types 0x0D and 0x10 with 0 every time, with and
+    without motion, so they aren't named. It didn't answer 0x20 or 0x23.
+    """
 
     LIGHT_LEVEL = 0x01
     """A sensor's light level in lux."""
+    MOTION_TIMER = 0x02
+    """The seconds left before a motion sensor's no-motion timeout, or
+    `MOTION_TIMER_IDLE` when no timer is running (see
+    `PhysicalStateReport.motion_timer_s`)."""
+
+
+MOTION_TIMER_IDLE: Final = 0xFFF0
+"""A `MOTION_TIMER` value meaning no no-motion timer is running."""
 
 
 class PresenceMode(IntEnum):
@@ -2130,9 +2149,10 @@ class PhysicalStateReport(PhysicalMessage):
     """A device reporting a reading: physical 0xB8 "Reply Present Physical State".
 
     ``5c dev box b8 type value_high value_low``. A D5Sen sends one in answer
-    to a DyNet 2 PE cell status poll (request type 0x82), and System
-    Builder shows ``5c b3 2a b8 01 06 5b`` as "Reply Present Physical State -
-    Light Level 1627 Lux". Other types are kept as the raw 16-bit value.
+    to a `RequestPhysicalState` for the same type, and to a DyNet 2 PE cell
+    status poll (request type 0x82). System Builder shows ``5c b3 2a b8 01
+    06 5b`` as "Reply Present Physical State - Light Level 1627 Lux". Other
+    types are kept as the raw 16-bit value.
     """
 
     opcodes: ClassVar[tuple[int, ...]] = (PhysicalOpcode.REPLY_PHYSICAL_STATE,)
@@ -2153,6 +2173,23 @@ class PhysicalStateReport(PhysicalMessage):
         """The light level in lux, or `None` if this reports something else."""
         return self.value if self.state_type == PhysicalStateType.LIGHT_LEVEL else None
 
+    @property
+    def motion_timer_s(self) -> int | None:
+        """Seconds left before the no-motion timeout, for a `MOTION_TIMER` report.
+
+        `None` for any other report, and when no timer is running
+        (`MOTION_TIMER_IDLE`). A D5Sen with a 120 s timeout reported 104 s
+        about 16 s after the last motion, then counted down one a second. A
+        value above the sensor's timeout should be read as no timer running
+        too.
+        """
+        if (
+            self.state_type != PhysicalStateType.MOTION_TIMER
+            or self.value == MOTION_TIMER_IDLE
+        ):
+            return None
+        return self.value
+
     @override
     def to_packet(self) -> Packet:
         return self._packet(
@@ -2171,6 +2208,111 @@ class PhysicalStateReport(PhysicalMessage):
             box=box,
             state_type=state_type,
             value=high << 8 | low,
+        )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class RequestPhysicalState(PhysicalMessage):
+    """Ask a device for a reading: physical 0xB7 "Request Physical State".
+
+    ``5c dev box b7 type 00 00``. The device answers with a
+    `PhysicalStateReport` of the same type (`PhysicalStateType`), which every
+    client on the gateway sees. A D5Sen answered within 30 ms; it doesn't
+    answer types it doesn't know. Bytes 5-6 are unused.
+    """
+
+    opcodes: ClassVar[tuple[int, ...]] = (PhysicalOpcode.REQUEST_PHYSICAL_STATE,)
+
+    state_type: int
+    """What to report, 0-255 (`PhysicalStateType`)."""
+
+    @override
+    def __post_init__(self) -> None:
+        PhysicalMessage.__post_init__(self)
+        _check_int("state_type", self.state_type, 0, 0xFF)
+
+    @override
+    def to_packet(self) -> Packet:
+        return self._packet(
+            PhysicalOpcode.REQUEST_PHYSICAL_STATE, self.state_type, 0, 0
+        )
+
+    @override
+    @classmethod
+    def from_packet(cls, packet: Packet) -> Self:
+        _, device_code, box, _, state_type, _, _ = packet.data
+        return cls(device_code=device_code, box=box, state_type=state_type)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class RequestMotionLevel(PhysicalMessage):
+    """Ask a motion sensor for a detector's level (physical 0xC6).
+
+    ``5c dev box c6 detector 00 00``. The device answers with a
+    `MotionLevelReport`. A D5Sen (detector 0) answered 0 both times it was
+    asked, once idle and once 20 s after motion, so the unit is unknown.
+    """
+
+    opcodes: ClassVar[tuple[int, ...]] = (PhysicalOpcode.REQUEST_MOTION_LEVEL,)
+
+    detector: int = 0
+    """Which detector, 0-255. A D5Sen has detector 0."""
+
+    @override
+    def __post_init__(self) -> None:
+        PhysicalMessage.__post_init__(self)
+        _check_int("detector", self.detector, 0, 0xFF)
+
+    @override
+    def to_packet(self) -> Packet:
+        return self._packet(PhysicalOpcode.REQUEST_MOTION_LEVEL, self.detector, 0, 0)
+
+    @override
+    @classmethod
+    def from_packet(cls, packet: Packet) -> Self:
+        _, device_code, box, _, detector, _, _ = packet.data
+        return cls(device_code=device_code, box=box, detector=detector)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class MotionLevelReport(PhysicalMessage):
+    """A motion sensor's detector level (physical 0xC7).
+
+    ``5c dev box c7 detector level_high level_low``, the answer to a
+    `RequestMotionLevel`. Only level 0 has been seen.
+    """
+
+    opcodes: ClassVar[tuple[int, ...]] = (PhysicalOpcode.REPORT_MOTION_LEVEL,)
+
+    detector: int
+    """Which detector, 0-255."""
+    level_raw: int
+    """The level, 0-65535 (bytes 5-6, big-endian). The unit is unknown."""
+
+    @override
+    def __post_init__(self) -> None:
+        PhysicalMessage.__post_init__(self)
+        _check_int("detector", self.detector, 0, 0xFF)
+        _check_int("level_raw", self.level_raw, 0, 0xFFFF)
+
+    @override
+    def to_packet(self) -> Packet:
+        return self._packet(
+            PhysicalOpcode.REPORT_MOTION_LEVEL,
+            self.detector,
+            self.level_raw >> 8,
+            self.level_raw & 0xFF,
+        )
+
+    @override
+    @classmethod
+    def from_packet(cls, packet: Packet) -> Self:
+        _, device_code, box, _, detector, high, low = packet.data
+        return cls(
+            device_code=device_code,
+            box=box,
+            detector=detector,
+            level_raw=high << 8 | low,
         )
 
 
@@ -4065,6 +4207,9 @@ type AnyDynet1Message = (
     | DeviceIdentify
     | SetPhysicalChannelLevel
     | PhysicalStateReport
+    | RequestPhysicalState
+    | RequestMotionLevel
+    | MotionLevelReport
     | RawLightLevelReport
     | PresenceQuery
     | PresenceAnswer
@@ -4152,6 +4297,9 @@ _PHYSICAL_TYPES: tuple[type[PhysicalMessage], ...] = (
     RequestFirmwareVersion,
     SetPhysicalChannelLevel,
     PhysicalStateReport,
+    RequestPhysicalState,
+    RequestMotionLevel,
+    MotionLevelReport,
     RawLightLevelReport,
     PresenceQuery,
     PresenceAnswer,

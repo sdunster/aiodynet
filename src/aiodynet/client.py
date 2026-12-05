@@ -39,11 +39,14 @@ from .messages import (
     Dynet2WriteMemory,
     Dynet2WriteMemoryAck,
     Message,
+    MotionLevelReport,
     PhysicalStateReport,
     PhysicalStateType,
     PresetReport,
     RequestChannelLevel,
     RequestDeviceStatus,
+    RequestMotionLevel,
+    RequestPhysicalState,
     RequestPreset,
     RequestSignon,
     StatusQuery,
@@ -352,6 +355,14 @@ class DynetClient:
     ) -> Dynet2SignonReply: ...
     @overload
     async def query(
+        self, request: RequestPhysicalState, *, timeout: float = ...
+    ) -> PhysicalStateReport: ...
+    @overload
+    async def query(
+        self, request: RequestMotionLevel, *, timeout: float = ...
+    ) -> MotionLevelReport: ...
+    @overload
+    async def query(
         self, request: RequestDeviceStatus, *, timeout: float = ...
     ) -> DeviceStatusReport: ...
     @overload
@@ -387,6 +398,10 @@ class DynetClient:
         - `RequestSignon` waits for a `Dynet2SignonReply` from the same device.
         - `RequestDeviceStatus` waits for a `DeviceStatusReport` of the same
           type from the same device.
+        - `RequestPhysicalState` waits for a `PhysicalStateReport` of the
+          same type from the same device.
+        - `RequestMotionLevel` waits for a `MotionLevelReport` for the same
+          detector from the same device.
         - `Dynet2RequestSerialNumber` waits for that device's
           `Dynet2SerialNumberReply`.
         - `Dynet2DeviceRequest` waits for the device's reply to its command:
@@ -565,6 +580,8 @@ type Query = (
     | RequestChannelLevel
     | RequestSignon
     | RequestDeviceStatus
+    | RequestPhysicalState
+    | RequestMotionLevel
     | Dynet2RequestSerialNumber
     | Dynet2DeviceRequest
     | Dynet2ReadMemory
@@ -585,6 +602,7 @@ type Reply = (
     | Dynet2MemoryData
     | Dynet2WriteMemoryAck
     | PhysicalStateReport
+    | MotionLevelReport
     | Dynet2ChannelLevelReport
 )
 """Every reply `DynetClient.query` returns."""
@@ -626,7 +644,12 @@ def _write_failed(message: AnyMessage) -> TypeGuard[Dynet2WriteMemoryAck]:
 def _check_query(request: Query) -> None:
     """Raise `ValueError` for a request `query` can't wait for an answer to."""
     match request:
-        case RequestSignon() | RequestDeviceStatus() if (
+        case (
+            RequestSignon()
+            | RequestDeviceStatus()
+            | RequestPhysicalState()
+            | RequestMotionLevel()
+        ) if (
             request.device_code,
             request.box,
         ) == _ALL_PHYSICAL_DEVICES:
@@ -693,8 +716,24 @@ def _answers(request: Query, message: AnyMessage) -> bool:
     return _answers_request(request, message)
 
 
+_SAME_KIND_REPLIES: Final[dict[type, tuple[type, str, str]]] = {
+    RequestDeviceStatus: (DeviceStatusReport, "status_type", "sub_opcode"),
+    RequestPhysicalState: (PhysicalStateReport, "state_type", "state_type"),
+    RequestMotionLevel: (MotionLevelReport, "detector", "detector"),
+}
+"""Physical requests answered by a report of the same kind from the same
+device: (reply type, request field, reply field) for each."""
+
+
 def _answers_request(request: Query, message: AnyMessage) -> bool:  # noqa: PLR0911
     """`_answers` for every request but a memory write."""
+    if (same_kind := _SAME_KIND_REPLIES.get(type(request))) is not None:
+        reply_type, request_field, reply_field = same_kind
+        return (
+            isinstance(message, reply_type)
+            and _same_device(request, message)
+            and getattr(message, reply_field) == getattr(request, request_field)
+        )
     match request, message:
         case RequestPreset(), PresetReport():
             return message.area == request.area
@@ -703,11 +742,6 @@ def _answers_request(request: Query, message: AnyMessage) -> bool:  # noqa: PLR0
         case RequestSignon(), Dynet2SignonReply():
             return _same_device(request, message) and not (
                 message.bootloader or message.after_reset
-            )
-        case RequestDeviceStatus(), DeviceStatusReport():
-            return (
-                _same_device(request, message)
-                and message.sub_opcode == request.status_type
             )
         case Dynet2RequestSerialNumber(), Dynet2SerialNumberReply():
             return _same_device(request, message)

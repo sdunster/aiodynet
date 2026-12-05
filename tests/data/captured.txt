@@ -76,6 +76,7 @@ ac 04 9d b3 00 36 da 00 01 00 00 00 1a 00 00 00 00 00 45 2b  Dynet2WriteMemoryAc
 1c 1c ff 2e 00 16 ff 86  MotionActivitySync
 1c 1c ff 2e 00 11 ff 8b  MotionActivitySync
 1c 1c ff 2e 00 1e ff 7e  MotionActivitySync
+5c b3 5d c7 00 00 00 cd  MotionLevelReport
 1c 1a ff 31 00 01 ff 9a  OccupancyDetectionAllPresets
 1c 1a ff 31 00 00 ff 9b  OccupancyDetectionAllPresets
 1c 08 ff 31 00 01 ff ac  OccupancyDetectionAllPresets
@@ -84,6 +85,8 @@ ac 04 9d b3 00 36 da 00 01 00 00 00 1a 00 00 00 00 00 45 2b  Dynet2WriteMemoryAc
 5c b3 2a b8 01 0d 20 e1  PhysicalStateReport
 5c b3 2a b8 01 0d 1e e3  PhysicalStateReport
 5c b3 2a b8 01 0d 1b e6  PhysicalStateReport
+5c b3 5d b8 02 ff f0 eb  PhysicalStateReport
+5c b3 5d b8 02 00 68 72  PhysicalStateReport
 5c fd 06 ea 83 00 01 33  PresenceAcknowledge
 5c fd 06 ea 74 00 01 42  PresenceAcknowledge
 5c b3 36 ea c1 36 01 d9  PresenceAcknowledge
@@ -112,6 +115,10 @@ ac 04 9d b3 00 36 da 00 01 00 00 00 1a 00 00 00 00 00 45 2b  Dynet2WriteMemoryAc
 1c 72 00 61 00 00 ff 12  RequestChannelLevel
 5c b3 1d 40 00 00 16 7e  RequestDeviceStatus
 5c fd 33 40 00 00 16 1e  RequestDeviceStatus
+5c b3 5d c6 00 00 00 ce  RequestMotionLevel
+5c b3 5d b7 02 00 00 db  RequestPhysicalState
+5c b3 5d b7 0d 00 00 d0  RequestPhysicalState
+5c b3 5d b7 10 00 00 cd  RequestPhysicalState
 1c 6f 00 63 00 00 ff 13  RequestPreset
 1c 70 00 63 00 00 ff 12  RequestPreset
 1c 71 00 63 00 00 ff 11  RequestPreset

@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 (2026-12-05)
+
+Minor release: the gateway's "Who are you" reply, which decoded as an
+`UnknownDynet2Message`, now decodes as a `Dynet2StatusReply`. No bytes
+that existing messages send have changed.
 
 - `DeviceStatusType.BUS_VOLTAGE` (0x46) and `DeviceStatusReport.volts`: a
   device's measured DyNet bus voltage, in 0.1 V. Panels and relay

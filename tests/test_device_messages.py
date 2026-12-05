@@ -132,6 +132,35 @@ def test_application_running(sub_opcode: int, data1: int, running: bool | None) 
     assert report.application_running is running
 
 
+@pytest.mark.parametrize(
+    ("text", "volts"),
+    [
+        # Captured 2026-11-29 during System Builder's device scan.
+        ("5cfd06 41 008d 46", 14.1),  # panel fd:6
+        ("5c4c02 41 008e 46", 14.2),  # relay controller 4c:2
+        ("5cfd01 41 008c 46", 14.0),
+    ],
+)
+def test_bus_voltage_report(text: str, volts: float) -> None:
+    report = decode(Packet.from_hex(text))
+    assert isinstance(report, DeviceStatusReport)
+    assert report.sub_opcode == DeviceStatusType.BUS_VOLTAGE
+    assert report.volts == volts
+
+
+def test_volts_is_none_for_other_status_types() -> None:
+    report = DeviceStatusReport(device_code=0xB3, box=29, sub_opcode=0x16)
+    assert report.volts is None
+
+
+def test_bus_voltage_request() -> None:
+    request = RequestDeviceStatus(
+        device_code=0xFD, box=9, status_type=DeviceStatusType.BUS_VOLTAGE
+    )
+    assert request.to_packet().hex("").startswith("5cfd0940000046")
+    assert decode(request.to_packet()) == request
+
+
 @pytest.mark.parametrize(("boot", "after_reset"), [(0x00, False), (0x80, True)])
 def test_identify_after_reset(boot: int, after_reset: bool) -> None:
     identify = DeviceIdentify(

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `DeviceStatusType.BUS_VOLTAGE` (0x46) and `DeviceStatusReport.volts`: a
+  device's measured DyNet bus voltage, in 0.1 V. Panels and relay
+  controllers at one site answered with 13.9-14.3 V. Other status types
+  decode as before.
+
 ## 0.6.1 (2026-11-28)
 
 - `RequestUserPreference` keeps bytes 4 and 5 (`data2_raw`, `data3_raw`,

@@ -224,6 +224,9 @@ class DeviceStatusType(IntEnum):
     BOOTLOADER_RUNNING_REASON = 0x16
     """Whether the device is running its application or its bootloader, and
     why. System Builder asks this before reading a device's memory."""
+    BUS_VOLTAGE = 0x46
+    """The DyNet bus voltage the device measures, in 0.1 V (`volts`). At one
+    site every panel and relay controller answered with 13.9-14.3 V."""
 
 
 _DO_D2_SIGNON = DeviceStatusType.DO_D2_SIGNON
@@ -1959,6 +1962,17 @@ class DeviceStatusReport(PhysicalMessage):
         if self.sub_opcode != DeviceStatusType.BOOTLOADER_RUNNING_REASON:
             return None
         return self.data1_raw == APPLICATION_RUNNING
+
+    @property
+    def volts(self) -> float | None:
+        """The bus voltage, for a `BUS_VOLTAGE` report; `None` for any other.
+
+        The data bytes are the voltage in 0.1 V, big-endian:
+        ``5c fd 06 41 00 8d 46`` is 14.1 V.
+        """
+        if self.sub_opcode != DeviceStatusType.BUS_VOLTAGE:
+            return None
+        return (self.data1_raw << 8 | self.data2_raw) / 10
 
     @override
     def to_packet(self) -> Packet:

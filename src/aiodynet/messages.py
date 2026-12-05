@@ -46,6 +46,7 @@ __all__ = [
     "MAIN_EEPROM",
     "MAX_MEMORY_CHUNK",
     "PHYSICAL_LEVEL_FULL",
+    "PRESENCE_ACKNOWLEDGE_COOKIE",
     "AnyDynet1Message",
     "AnyDynet2Message",
     "AnyMessage",
@@ -101,6 +102,10 @@ __all__ = [
     "PhysicalOpcode",
     "PhysicalStateReport",
     "PhysicalStateType",
+    "PresenceAcknowledge",
+    "PresenceAnswer",
+    "PresenceMode",
+    "PresenceQuery",
     "PresetLevelReport",
     "PresetReport",
     "PresetSelect",
@@ -210,6 +215,9 @@ class PhysicalOpcode(IntEnum):
     REQUEST_FIRMWARE_VERSION = 0x80
     SET_PHYSICAL_CHANNEL_LEVEL = 0x92
     REPLY_PHYSICAL_STATE = 0xB8
+    PRESENCE_QUERY = 0xE8
+    PRESENCE_ANSWER = 0xE9
+    PRESENCE_ACKNOWLEDGE = 0xEA
 
 
 class DeviceStatusType(IntEnum):
@@ -249,6 +257,19 @@ class PhysicalStateType(IntEnum):
 
     LIGHT_LEVEL = 0x01
     """A sensor's light level in lux."""
+
+
+class PresenceMode(IntEnum):
+    """The rounds of a presence check seen on a real bus (`PresenceQuery.mode`)."""
+
+    FIRST_ROUND = 0x03
+    """The first query for one address."""
+    NEXT_ROUND = 0x04
+    """A later query; the tool repeats it until a round gets no answer."""
+
+
+PRESENCE_ACKNOWLEDGE_COOKIE: Final = 0x01
+"""`PresenceAcknowledge.flag` in every acknowledgement seen."""
 
 
 _ALL_PHYSICAL_DEVICES = (0xAA, 0x55)
@@ -2200,6 +2221,156 @@ class RawLightLevelReport(PhysicalMessage):
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class PresenceQuery(PhysicalMessage):
+    """Ask which devices answer at an address (physical 0xE8).
+
+    The first of three messages a commissioning tool uses to check that
+    exactly one device has a given device code and box (a box number
+    conflict check): ``5c dev box e8 dev box mode``. Every device at that
+    address answers with a `PresenceAnswer` carrying a random cookie, and the
+    tool acknowledges each cookie with a `PresenceAcknowledge`. It repeats
+    the query (`PresenceMode.NEXT_ROUND`) until a round gets no answer. Two
+    answers with different cookies in one round would mean two devices share
+    the address.
+
+    Bytes 4 and 5 repeated the address in every query captured at one site
+    (System Builder checking 28 panels and two sensors). They are kept as
+    separate fields; byte 5 may be the top of a box range in other modes.
+    This is commissioning traffic: it was decoded from captures only.
+    """
+
+    opcodes: ClassVar[tuple[int, ...]] = (PhysicalOpcode.PRESENCE_QUERY,)
+
+    mode: int
+    """Byte 6, 0-255 (`PresenceMode` names the ones seen)."""
+    checked_device_code: int | None = None
+    """Byte 4, or `None` when it equals `device_code` (as in every capture)."""
+    checked_box: int | None = None
+    """Byte 5, or `None` when it equals `box` (as in every capture)."""
+
+    @override
+    def __post_init__(self) -> None:
+        PhysicalMessage.__post_init__(self)
+        _check_int("mode", self.mode, 0, 0xFF)
+        for name in ("checked_device_code", "checked_box"):
+            if getattr(self, name) is not None:
+                _check_int(name, getattr(self, name), 0, 0xFF)
+
+    @override
+    def to_packet(self) -> Packet:
+        return self._packet(
+            PhysicalOpcode.PRESENCE_QUERY,
+            self.device_code
+            if self.checked_device_code is None
+            else self.checked_device_code,
+            self.box if self.checked_box is None else self.checked_box,
+            self.mode,
+        )
+
+    @override
+    @classmethod
+    def from_packet(cls, packet: Packet) -> Self:
+        _, device_code, box, _, checked_device_code, checked_box, mode = packet.data
+        return cls(
+            device_code=device_code,
+            box=box,
+            mode=mode,
+            checked_device_code=None
+            if checked_device_code == device_code
+            else checked_device_code,
+            checked_box=None if checked_box == box else checked_box,
+        )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PresenceAnswer(PhysicalMessage):
+    """A device answering a `PresenceQuery` (physical 0xE9).
+
+    ``5c dev box e9 00 00 cookie``, from the answering device's own address.
+    The cookie is a number the device picks at random for each round: a
+    D5Sen answered 0x34, then 0xC1, then 0x14 in successive rounds. It tells
+    devices sharing an address apart for the length of one check, not
+    permanently. Bytes 4-5 were always 0 and are kept raw.
+    """
+
+    opcodes: ClassVar[tuple[int, ...]] = (PhysicalOpcode.PRESENCE_ANSWER,)
+
+    cookie: int
+    """Byte 6, 0-255."""
+    reserved_raw: int = 0
+    """Bytes 4-5, big-endian. Always 0 so far."""
+
+    @override
+    def __post_init__(self) -> None:
+        PhysicalMessage.__post_init__(self)
+        _check_int("cookie", self.cookie, 0, 0xFF)
+        _check_int("reserved_raw", self.reserved_raw, 0, 0xFFFF)
+
+    @override
+    def to_packet(self) -> Packet:
+        return self._packet(
+            PhysicalOpcode.PRESENCE_ANSWER,
+            self.reserved_raw >> 8,
+            self.reserved_raw & 0xFF,
+            self.cookie,
+        )
+
+    @override
+    @classmethod
+    def from_packet(cls, packet: Packet) -> Self:
+        _, device_code, box, _, high, low, cookie = packet.data
+        return cls(
+            device_code=device_code,
+            box=box,
+            cookie=cookie,
+            reserved_raw=high << 8 | low,
+        )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PresenceAcknowledge(PhysicalMessage):
+    """Acknowledging one device's `PresenceAnswer` (physical 0xEA).
+
+    ``5c dev box ea cookie b5 flag``: the cookie is the one from the answer,
+    and the flag was `PRESENCE_ACKNOWLEDGE_COOKIE` in every capture. Byte 5
+    was 0 when panels were checked, but equal to the box when sensors were,
+    so it is kept raw: those packets may have been the sensors' own echo
+    rather than the tool's message, as the capture doesn't show who sent
+    them.
+    """
+
+    opcodes: ClassVar[tuple[int, ...]] = (PhysicalOpcode.PRESENCE_ACKNOWLEDGE,)
+
+    cookie: int
+    """Byte 4: the cookie being acknowledged, 0-255."""
+    data_raw: int = 0
+    """Byte 5, 0-255."""
+    flag: int = PRESENCE_ACKNOWLEDGE_COOKIE
+    """Byte 6, 0-255."""
+
+    @override
+    def __post_init__(self) -> None:
+        PhysicalMessage.__post_init__(self)
+        _check_int("cookie", self.cookie, 0, 0xFF)
+        _check_int("data_raw", self.data_raw, 0, 0xFF)
+        _check_int("flag", self.flag, 0, 0xFF)
+
+    @override
+    def to_packet(self) -> Packet:
+        return self._packet(
+            PhysicalOpcode.PRESENCE_ACKNOWLEDGE, self.cookie, self.data_raw, self.flag
+        )
+
+    @override
+    @classmethod
+    def from_packet(cls, packet: Packet) -> Self:
+        _, device_code, box, _, cookie, data, flag = packet.data
+        return cls(
+            device_code=device_code, box=box, cookie=cookie, data_raw=data, flag=flag
+        )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class UnknownMessage(Message):
     """A packet aiodynet has no typed message for. It is passed on unchanged."""
 
@@ -3876,6 +4047,9 @@ type AnyDynet1Message = (
     | SetPhysicalChannelLevel
     | PhysicalStateReport
     | RawLightLevelReport
+    | PresenceQuery
+    | PresenceAnswer
+    | PresenceAcknowledge
     | UnknownMessage
 )
 """Every message `decode` can return for a `Packet`."""
@@ -3960,6 +4134,9 @@ _PHYSICAL_TYPES: tuple[type[PhysicalMessage], ...] = (
     SetPhysicalChannelLevel,
     PhysicalStateReport,
     RawLightLevelReport,
+    PresenceQuery,
+    PresenceAnswer,
+    PresenceAcknowledge,
 )
 
 _Dynet2Decoder = Callable[[Dynet2Frame], "AnyDynet2Message"]

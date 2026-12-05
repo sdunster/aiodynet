@@ -12,6 +12,11 @@
   answer to "Who are you", which used to come back as
   `UnknownDynet2Message`, now decodes as a `Dynet2StatusReply` (query
   0x000d, meaning unknown).
+- `PresenceQuery`, `PresenceAnswer`, `PresenceAcknowledge`: physical 0xE8,
+  0xE9 and 0xEA, a commissioning tool's box number conflict check. Every
+  device at the address answers with a random cookie, which the tool
+  acknowledges. `PresenceMode` names the two rounds seen. Decoded from
+  captures; aiodynet has no helper to run a check.
 
 ## 0.6.1 (2026-11-28)
 

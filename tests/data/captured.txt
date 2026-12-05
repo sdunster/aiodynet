@@ -82,6 +82,15 @@ ac 04 9d b3 00 36 da 00 01 00 00 00 1a 00 00 00 00 00 45 2b  Dynet2WriteMemoryAc
 5c b3 2a b8 01 0d 20 e1  PhysicalStateReport
 5c b3 2a b8 01 0d 1e e3  PhysicalStateReport
 5c b3 2a b8 01 0d 1b e6  PhysicalStateReport
+5c fd 06 ea 83 00 01 33  PresenceAcknowledge
+5c fd 06 ea 74 00 01 42  PresenceAcknowledge
+5c b3 36 ea c1 36 01 d9  PresenceAcknowledge
+5c fd 4b e9 00 00 df 94  PresenceAnswer
+5c fd 35 e9 00 00 cd bc  PresenceAnswer
+5c fd 22 e9 00 00 d0 cc  PresenceAnswer
+5c fd 06 e8 fd 06 03 b3  PresenceQuery
+5c fd 06 e8 fd 06 04 b2  PresenceQuery
+5c b3 3a e8 b3 3a 04 de  PresenceQuery
 1c 6f 03 62 00 00 ff 11  PresetReport
 1c 70 03 62 00 00 ff 10  PresetReport
 1c 71 03 62 00 00 ff 0f  PresetReport

@@ -45,7 +45,6 @@ __all__ = [
     "DYNET2_ALL_DEVICES",
     "MAIN_EEPROM",
     "MAX_MEMORY_CHUNK",
-    "MOTION_TIMER_IDLE",
     "PHYSICAL_LEVEL_FULL",
     "PRESENCE_ACKNOWLEDGE_COOKIE",
     "AnyDynet1Message",
@@ -263,20 +262,16 @@ PHYSICAL_LEVEL_FULL: Final = 0xFE
 class PhysicalStateType(IntEnum):
     """What a `PhysicalStateReport` reports (byte 4).
 
-    A D5Sen also answered types 0x0D and 0x10 with 0 every time, with and
-    without motion, so they aren't named. It didn't answer 0x20 or 0x23.
+    Types 0x0D and 0x10 answered 0xFFFF while a DUS360CR was detecting
+    motion and 0 otherwise, so they flag a detection rather than presence;
+    they aren't named. A D5Sen didn't answer 0x20 or 0x23.
     """
 
     LIGHT_LEVEL = 0x01
     """A sensor's light level in lux."""
     MOTION_TIMER = 0x02
-    """The seconds left before a motion sensor's no-motion timeout, or
-    `MOTION_TIMER_IDLE` when no timer is running (see
+    """A motion sensor's no-motion countdown (see
     `PhysicalStateReport.motion_timer_s`)."""
-
-
-MOTION_TIMER_IDLE: Final = 0xFFF0
-"""A `MOTION_TIMER` value meaning no no-motion timer is running."""
 
 
 class PresenceMode(IntEnum):
@@ -2176,20 +2171,20 @@ class PhysicalStateReport(PhysicalMessage):
 
     @property
     def motion_timer_s(self) -> int | None:
-        """Seconds left before the no-motion timeout, for a `MOTION_TIMER` report.
+        """The no-motion countdown in seconds, for a `MOTION_TIMER` report.
 
-        `None` for any other report, and when no timer is running
-        (`MOTION_TIMER_IDLE`). A D5Sen with a 120 s timeout reported 104 s
-        about 16 s after the last motion, then counted down one a second. A
-        value above the sensor's timeout should be read as no timer running
-        too.
+        Positive: seconds left before the no-motion timeout. Zero or
+        negative: seconds since it ran out. The sensor counts the 16-bit
+        value down once a second, through zero (when it sends its no-motion
+        action) and on from 0xFFFF; motion sets it back to the timeout. Seen
+        on a DUS360CR with a 120 s timeout: 0x78 on motion, 0x02, the Off
+        preset, then 0xFFFD. So a value of 0x8000 or more is read as
+        negative, and after about nine hours without motion the reading
+        wraps and is wrong. `None` for any other report.
         """
-        if (
-            self.state_type != PhysicalStateType.MOTION_TIMER
-            or self.value == MOTION_TIMER_IDLE
-        ):
+        if self.state_type != PhysicalStateType.MOTION_TIMER:
             return None
-        return self.value
+        return self.value - 0x10000 if self.value & 0x8000 else self.value
 
     @override
     def to_packet(self) -> Packet:

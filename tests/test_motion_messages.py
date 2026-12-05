@@ -9,7 +9,6 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from aiodynet import (
-    MOTION_TIMER_IDLE,
     Message,
     MotionLevelReport,
     Packet,
@@ -50,7 +49,11 @@ def test_site_packets(text: str, expected: Message) -> None:
     [
         (PhysicalStateType.MOTION_TIMER, 104, 104),
         (PhysicalStateType.MOTION_TIMER, 88, 88),
-        (PhysicalStateType.MOTION_TIMER, MOTION_TIMER_IDLE, None),
+        (PhysicalStateType.MOTION_TIMER, 0x7FFF, 0x7FFF),
+        (PhysicalStateType.MOTION_TIMER, 0, 0),
+        (PhysicalStateType.MOTION_TIMER, 0xFFFD, -3),  # 3 s after the timeout
+        (PhysicalStateType.MOTION_TIMER, 0xFFF0, -16),
+        (PhysicalStateType.MOTION_TIMER, 0xFD6F, -657),
         (PhysicalStateType.LIGHT_LEVEL, 104, None),
     ],
 )

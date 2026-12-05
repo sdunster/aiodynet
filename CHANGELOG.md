@@ -25,7 +25,7 @@
   by a `PhysicalStateReport`, and `RequestMotionLevel` /
   `MotionLevelReport` (0xC6 / 0xC7). `PhysicalStateType.MOTION_TIMER` and
   `PhysicalStateReport.motion_timer_s` give the seconds left before a
-  sensor's no-motion timeout (`MOTION_TIMER_IDLE` when none is running).
+  sensor's no-motion timeout, or (negative) the seconds since it ran out.
   `query` waits for the matching report from the same device. Polling
   adds bus traffic, so do it sparingly.
 - `MemoryErrorCode` names every known code (write, verify, read and erase

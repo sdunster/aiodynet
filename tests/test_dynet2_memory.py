@@ -20,6 +20,7 @@ from aiodynet import (
     Dynet2WriteMemoryAck,
     MemoryErrorCode,
     MemoryReadError,
+    MemoryType,
     UnknownDynet2Message,
     decode,
 )
@@ -179,6 +180,73 @@ def test_error_codes_are_named() -> None:
     assert str(MemoryReadError(unknown)) == (
         "device 0xb3 box 93 refused a read at 0x0000: error 66 (unknown error)"
     )
+
+
+def test_new_error_codes_read_in_messages() -> None:
+    reply = Dynet2MemoryErrorReply(
+        device_code=0xB3,
+        box=93,
+        target_device_code=0xDA,
+        target_box=1,
+        address=0x20,
+        error_code=23,
+    )
+    assert reply.error is MemoryErrorCode.READ_TOO_LONG
+    assert str(MemoryReadError(reply)) == (
+        "device 0xb3 box 93 refused a read at 0x0020: error 23 (read too long)"
+    )
+
+
+@pytest.mark.parametrize(
+    ("selector", "processor", "memory_type"),
+    [
+        (MAIN_EEPROM, 0, MemoryType.EEPROM),
+        (b"\x02\x00", 0, MemoryType.OTP),
+        (b"\x23\x00", 1, MemoryType.DATA_FLASH),
+        (b"\x87\x00", 4, MemoryType.FIRMWARE_IN_EEPROM),
+    ],
+)
+def test_selector_fields(selector: bytes, processor: int, memory_type: int) -> None:
+    messages: list[Dynet2Message] = [
+        Dynet2ReadMemory(
+            device_code=0xB3,
+            box=93,
+            source_device_code=0xDA,
+            source_box=1,
+            address=0,
+            length=1,
+            selector_raw=selector,
+        ),
+        Dynet2MemoryData(
+            device_code=0xB3,
+            box=93,
+            target_device_code=0xDA,
+            target_box=1,
+            address=0,
+            data=b"\x00",
+            selector_raw=selector,
+        ),
+        Dynet2WriteMemoryAck(
+            device_code=0xB3,
+            box=93,
+            target_device_code=0xDA,
+            target_box=1,
+            address=0,
+            selector_raw=selector,
+        ),
+        Dynet2MemoryErrorReply(
+            device_code=0xB3,
+            box=93,
+            target_device_code=0xDA,
+            target_box=1,
+            address=0,
+            error_code=19,
+            selector_raw=selector,
+        ),
+    ]
+    for message in messages:
+        assert (message.processor, message.memory_type) == (processor, memory_type)  # type: ignore[attr-defined]
+        assert not hasattr(message, "__dict__")
 
 
 @pytest.mark.parametrize(

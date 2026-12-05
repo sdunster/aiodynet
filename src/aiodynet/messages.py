@@ -93,6 +93,7 @@ __all__ = [
     "LinearPresetSelect",
     "LogicalMessage",
     "MemoryErrorCode",
+    "MemoryType",
     "Message",
     "MotionActivitySync",
     "MotionEventCounts",
@@ -3158,13 +3159,52 @@ def _pad(body: bytes) -> bytes:
     return body + bytes(-len(body) % 4)
 
 
+class MemoryType(IntEnum):
+    """The kind of memory a selector names (the low three bits of its first byte).
+
+    Only `EEPROM` has been read or written. Never send another type without
+    testing it: some hold the firmware or the microcontroller's option bytes.
+    """
+
+    EEPROM = 0
+    ADDRESS_SPACE = 1
+    """A plain address space."""
+    OTP = 2
+    """One-time-programmable memory."""
+    DATA_FLASH = 3
+    DISPLAY_BUFFER = 4
+    """A display's image buffer."""
+    OPTION_BYTES = 5
+    """The microcontroller's option bytes."""
+    FIRMWARE_IN_EEPROM = 7
+    """A firmware block held in EEPROM."""
+
+
+class _MemorySelector:
+    """The processor and memory type in a memory frame's selector."""
+
+    __slots__ = ()
+
+    selector_raw: bytes
+
+    @property
+    def processor(self) -> int:
+        """Which processor (the top three bits): 0 is the main one, 1-4 slaves."""
+        return self.selector_raw[0] >> 5
+
+    @property
+    def memory_type(self) -> int:
+        """Which memory (the low three bits); `MemoryType` names them."""
+        return self.selector_raw[0] & 0x07
+
+
 def _check_memory(message: object) -> None:
     _check_raw("selector_raw", getattr(message, "selector_raw"), 2)  # noqa: B009
     _check_int("address", getattr(message, "address"), 0, 0xFFFF)  # noqa: B009
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class Dynet2ReadMemory(Dynet2Message):
+class Dynet2ReadMemory(_MemorySelector, Dynet2Message):
     """Ask a device for bytes of its memory (DyNet 2 type 0x9A).
 
     Layout::
@@ -3235,7 +3275,7 @@ class Dynet2ReadMemory(Dynet2Message):
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class _MemoryData(Dynet2Message):
+class _MemoryData(_MemorySelector, Dynet2Message):
     """Shared layout of a memory read reply and a memory write."""
 
     frame_type: ClassVar[int]
@@ -3328,16 +3368,41 @@ class Dynet2MemoryData(_MemoryData):
 
 
 class MemoryErrorCode(IntEnum):
-    """Error codes in a `Dynet2MemoryErrorReply`, as System Builder names them."""
+    """Error codes in a `Dynet2MemoryErrorReply`.
 
+    Only `MEMORY_DOES_NOT_EXIST` has been seen from a device; the others
+    are what DyNet tools display for each code, unconfirmed.
+    """
+
+    UNSPECIFIED = 0
+    WRITE_FAILED = 1
+    WRITE_CHECKSUM_ERROR = 2
+    WRITE_MEMORY_DOES_NOT_EXIST = 3
+    WRITE_READ_ONLY = 4
+    WRITE_NOT_IN_SETUP_MODE = 5
+    """The device refused the write because it isn't ready to be written.
+    Silencing it first (`Dynet2Command.SILENCE`) is what DyNet tools do."""
+    WRITE_REFUSED = 6
+    """The write failed for a reason without its own code."""
+    WRITE_TOO_LONG = 7
+    """Too much data in one write."""
+    VERIFY_FAILED = 8
+    READ_FAILED = 17
     MEMORY_DOES_NOT_EXIST = 19
     """"Failure to read - Memory does not exist": the start address is past
     the end of that memory. A D5Sen sent it for reads starting at 0x8000 and
     0xFF90, so its EEPROM is 32 KiB."""
+    READ_NOT_ALLOWED = 21
+    READ_TOO_LONG = 23
+    """Too much data asked for in one read."""
+    ERASE_FAILED = 51
+    ERASE_MEMORY_DOES_NOT_EXIST = 53
+    ERASE_NOT_ALLOWED = 54
+    ERASE_NOT_UNLOCKED = 65
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class Dynet2MemoryErrorReply(Dynet2Message):
+class Dynet2MemoryErrorReply(_MemorySelector, Dynet2Message):
     """A device refusing a `Dynet2ReadMemory` (type 0x9B with an error flag).
 
     Layout::
@@ -3440,7 +3505,7 @@ class Dynet2WriteMemory(_MemoryData):
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class Dynet2WriteMemoryAck(Dynet2Message):
+class Dynet2WriteMemoryAck(_MemorySelector, Dynet2Message):
     """A device acknowledging a `Dynet2WriteMemory` (type 0x9D).
 
     Layout::

@@ -28,6 +28,11 @@
   sensor's no-motion timeout (`MOTION_TIMER_IDLE` when none is running).
   `query` waits for the matching report from the same device. Polling
   adds bus traffic, so do it sparingly.
+- `MemoryErrorCode` names every known code (write, verify, read and erase
+  failures), so `MemoryReadError` messages read better; only 19 has been
+  seen. Memory messages gain `processor` and `memory_type` (`MemoryType`)
+  from their selector byte; `selector_raw` is unchanged. Only EEPROM has
+  been tested: don't send other memory types.
 
 ## 0.6.1 (2026-11-28)
 
